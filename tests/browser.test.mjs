@@ -145,6 +145,12 @@ test(
         `[...(document.getElementById('field-currentPool')?.options || [])].map(o => o.value).join()`,
       );
       assert.equal(pools, 'double,single');
+      assert.match(await page.evaluate(text('metrics')), /119\.67/);
+      await page.evaluate(type('field-currentCount', 151));
+      await page.until(`${text('metrics')}.includes('103.23')`);
+      await page.evaluate(`(() => { const f = document.getElementById('field-firstSelection');
+        f.value = 'pending'; f.dispatchEvent(new Event('change', {bubbles: true})); })()`);
+      await page.until(`${text('metrics')}.includes('34.59')`);
 
       // Every tab shows its own official App Store icon and falls back to the
       // local glyph when the image cannot load.
@@ -161,12 +167,20 @@ test(
       // Each game keeps its own inputs.
       await page.evaluate(`document.getElementById('tab-endfield').click()`);
       await page.until(`document.getElementById('budget').value === '120'`);
+      await page.evaluate(type('budget', 1));
+      await page.evaluate(type('field-future', 0));
+      await page.evaluate(type('field-pity', 79));
+      await page.evaluate(type('field-offRoster', 5));
+      await page.until(`${text('metrics')}.includes('50.00%') && ${text('metrics')}.includes('10.00%')`);
       page.close();
 
       const offline = await standalone(await mkdtemp(join(tmpdir(), 'summon-atlas-')));
       const file = await openPage(browser.port, pathToFileURL(offline).href + '?game=stella');
       assert.match(await file.until(`/%$/.test(${text('main-prob')}) && ${text('main-prob')}`), /%$/);
       assert.equal(await file.evaluate(`document.querySelectorAll('#game-tabs .tab').length`), 3);
+      await file.evaluate(type('budget', 1));
+      await file.evaluate(type('field-offRoster', 4));
+      await file.until(`${text('metrics')}.includes('1.00%') && ${text('metrics')}.includes('0.25%')`);
       file.close();
     } finally {
       server.closeAllConnections();

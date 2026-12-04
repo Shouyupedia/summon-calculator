@@ -194,6 +194,66 @@ test('double-banner selection preserves its unknown allocation, second selection
   );
 });
 
+test('expected draws for one specified dual-banner operator are independent of resource planning', () => {
+  const banner = { scenario: 'both', currentPool: 'double', budget: 0 };
+  const fresh = calculate(banner).expectedDraws;
+  // Reference means from enumerating the wait to each successive six-star,
+  // weighting the draw on which the specified operator first appears.
+  close(fresh.lower, 103.49331783953437);
+  close(fresh.even, 119.66757358002695);
+  close(fresh.upper, 135.84182932051952);
+  close(calculate({ ...banner, currentPity: 98 }).expectedDraws.even, 90.64242243172796);
+  const withTickets = calculate({ ...banner, budget: 5, currentOnly: 3, future: 2, nextPool: 'single' });
+  assert.deepEqual(withTickets.expectedDraws, fresh);
+  for (const other of [{ shopReady: true }, { currentPool: 'single' }, { scenario: 'skip' }]) {
+    assert.equal(calculate({ ...banner, ...other }).expectedDraws, null);
+  }
+});
+
+test('dual-banner expected draws count each selection strictly after its threshold', () => {
+  const banner = { scenario: 'both', currentPool: 'double', currentPity: 98 };
+  const freshSixWait = 34.59455493520983;
+  // A six on pull 150 or 300 still has its ordinary 25% target chance.
+  // Under the favorable first selection, the next six after a miss is the target in both cases.
+  for (const currentCount of [149, 299]) {
+    close(calculate({ ...banner, currentCount }).expectedDraws.lower, 1 + 0.75 * freshSixWait);
+  }
+  // A six on pull 151 used the first selection. A six on 150 followed by a miss did not.
+  const selected = calculate({ ...banner, currentCount: 151, currentPity: 0 }).expectedDraws;
+  for (const mean of Object.values(selected)) close(mean, 103.22970706361909);
+  close(calculate({ ...banner, currentCount: 151, currentPity: 1 }).expectedDraws.even, 80.0967004769966);
+  const nextIsFirstSelection = calculate({ ...banner, currentCount: 150 }).expectedDraws;
+  close(nextIsFirstSelection.lower, 1);
+  close(nextIsFirstSelection.even, 1 + 0.5 * selected.even);
+  close(nextIsFirstSelection.upper, 1 + selected.even);
+  assert.deepEqual(calculate({ ...banner, currentCount: 300 }).expectedDraws, { lower: 1, even: 1, upper: 1 });
+});
+
+test('a six-star on another standard banner changes pity without spending the local selection', () => {
+  const banner = {
+    scenario: 'both',
+    currentPool: 'double',
+    currentCount: 151,
+    currentPity: 0,
+    currentOnly: 1,
+    budget: 0,
+  };
+  for (const nextPool of ['limited', 'single']) {
+    const pending = calculate({ ...banner, nextPool, firstSelection: 'pending' });
+    const used = calculate({ ...banner, nextPool, firstSelection: 'used' });
+    close(pending.currentRange.even, 0.01);
+    close(used.currentRange.even, 0.005);
+    close(pending.expectedDraws.lower, 34.59455493520983);
+    close(used.expectedDraws.even, 103.22970706361909);
+  }
+  const after300 = { ...banner, currentCount: 410, currentPity: 98 };
+  assert.deepEqual(calculate({ ...after300, firstSelection: 'used' }).expectedDraws, { lower: 1, even: 1, upper: 1 });
+  const bothPending = calculate({ ...after300, firstSelection: 'pending' });
+  close(bothPending.expectedDraws.lower, 1);
+  close(bothPending.expectedDraws.upper, 1 + 34.59455493520983);
+  assert.ok(bothPending.notes.some((note) => note.includes('结算顺序')));
+});
+
 // Independent decision tree: tickets are used first, then universal draws,
 // and after every pull the player may stop. Pity is shared with the next
 // single-operator banner. Here universal draws on the current banner are allowed.

@@ -12,6 +12,7 @@ export const defaults = {
   currentPity: 0,
   nextPity: 0,
   currentCount: 0,
+  firstSelection: 'auto',
   currentReward: 'none',
   contracts: 0,
   bonusClaimed: true,
@@ -19,6 +20,13 @@ export const defaults = {
 };
 
 export const sources = [
+  {
+    author: '《明日方舟》运营组',
+    title: '[明日方舟]手游随机抽取类玩法概率公示',
+    site: '明日方舟',
+    date: '30 Apr. 2019',
+    url: 'https://ak.hypergryph.com/news/201904370',
+  },
   {
     author: '《明日方舟》运营组',
     title: '部分寻访规则调整说明',
@@ -61,14 +69,17 @@ export const sources = [
 const names = {
   limited: '常规限定池的当期新限定',
   single: '限时标准池的单名主推',
-  double: '常驻标准寻访的一名主推',
+  double: '常驻标准寻访 · 双 UP 中指定一人',
 };
 const standard = (pool) => pool === 'single' || pool === 'double';
 const sixUnits = (h) => Math.min(50, 1 + Math.max(0, h - 49));
 const six = (h) => sixUnits(h) / 50;
 const size = 99;
 const integerSix = Array.from({ length: size }, (_, h) => BigInt(sixUnits(h)));
-const head = { limited: 300, single: 249 };
+const FIRST_SELECTION = 150;
+const SECOND_SELECTION = 300;
+const finalSelection = (pool) => (pool === 'single' ? FIRST_SELECTION : SECOND_SELECTION);
+const head = { limited: 300, single: FIRST_SELECTION + size };
 const choices = (keys) => keys.map((key) => ({ value: key, label: names[key] }));
 const numberField = (key, label, max, hint, min = 0) => ({ key, type: 'number', label, min, max, hint });
 const selectField = (key, label, options, hint) => ({ key, type: 'select', label, options, hint });
@@ -92,6 +103,8 @@ function currentGoal(s) {
 export function fields(raw) {
   const s = inputs(raw);
   const goal = currentGoal(s);
+  const showSelection = goal === 'first' && s.currentPool === 'double' && s.currentCount > FIRST_SELECTION;
+  const recordedSelection = showSelection && s.firstSelection !== 'auto';
   const fieldList = [
     selectField(
       'nextPool',
@@ -107,7 +120,9 @@ export function fields(raw) {
         'currentPool',
         '本期池型',
         choices(types),
-        '常驻标准寻访与活动单人标准寻访共享六星进度，限定寻访单独计数。',
+        s.scenario === 'skip' && s.currentPool === 'double'
+          ? '选择「本期常驻也想要」，可计算抽到双 UP 中指定一人的期望抽数。'
+          : '常驻标准寻访与活动单人标准寻访共享六星进度，限定寻访单独计数。',
       ),
     );
   } else {
@@ -134,18 +149,32 @@ export function fields(raw) {
     });
   }
   if (goal === 'first' || goal === 'copy') {
-    const max = goal === 'copy' ? 2000 : s.currentPool === 'single' ? 248 : 398;
+    const max = goal === 'copy' || recordedSelection ? 2000 : finalSelection(s.currentPool) + size - 1;
     fieldList.push(
       numberField(
         'currentCount',
         '本池累计寻访次数',
         max,
         goal === 'first'
-          ? '输入本池开始以来的总次数。这里假设本池主推目标还没有到手。'
+          ? '假定指定主推还未到手。只填这一期本池的总抽数，包括抽到其他六星的次数。'
           : '请计入获得首份时用掉的抽数。累计满 300 抽时可以额外领取一次当期新限定。',
         goal === 'copy' ? 1 : 0,
       ),
     );
+    if (showSelection) {
+      fieldList.push(
+        selectField(
+          'firstSelection',
+          '本池首次标准选调',
+          [
+            { value: 'auto', label: '按本期一直抽此池推算' },
+            { value: 'pending', label: '尚未触发' },
+            { value: 'used', label: '已触发，获得了另一名 UP' },
+          ],
+          '中途抽过其他标准池时，请按本池选调提示选择实际状态。六星进度会跨标准池共享。',
+        ),
+      );
+    }
     if (goal === 'copy' && s.currentCount >= 300) {
       fieldList.push({
         key: 'bonusClaimed',
@@ -167,14 +196,14 @@ export function fields(raw) {
   }
   if (shared(s) || goal === 'first' || goal === 'copy') {
     const max = goal === 'copy' && s.currentCount < 300 ? Math.max(0, Math.min(98, s.currentCount - 1)) : 98;
-    const trigger = s.currentPool === 'single' ? 150 : 300;
-    const min = goal === 'first' ? Math.max(0, s.currentCount - trigger) : 0;
+    const min =
+      goal === 'first' && !recordedSelection ? Math.max(0, s.currentCount - finalSelection(s.currentPool)) : 0;
     fieldList.push(
       numberField(
         'currentPity',
         '本期连续未出六星次数',
         max,
-        shared(s)
+        standard(s.currentPool)
           ? '计入可继承的标准寻访记录。任何六星都会使这项记录回到零。'
           : '填本池最近一名六星之后的抽数，包括适用于本池的历史进度。',
         min,
@@ -202,7 +231,7 @@ function verify(s) {
 }
 
 function futureShare(pool, completed) {
-  return pool === 'limited' ? 0.35 : completed >= 150 ? 1 : 0.5;
+  return pool === 'limited' ? 0.35 : completed >= FIRST_SELECTION ? 1 : 0.5;
 }
 
 // All 99 starting pity states for one specified future budget. The backward
@@ -230,7 +259,7 @@ function singleMissNumerators(n) {
   let now = Array(size + 1).fill(0n);
   later[size] = 0n;
   for (let t = n - 1; t >= 0; t--) {
-    const reset = t < 150 ? later[0] : 0n;
+    const reset = t < FIRST_SELECTION ? later[0] : 0n;
     for (let h = 0; h < size; h++) {
       const q = integerSix[h];
       now[h] = 2n * (50n - q) * later[h + 1] + q * reset;
@@ -274,6 +303,10 @@ export function arkCurve(pool, h0 = 0) {
   return points;
 }
 
+function drawsToSelectedSix(s, threshold) {
+  return s.currentCount >= threshold ? size - s.currentPity : threshold - s.currentCount + size;
+}
+
 function goalSpec(s) {
   const goal = currentGoal(s);
   if (goal === 'none') return { goal, distance: Infinity, title: '本期角色' };
@@ -287,9 +320,14 @@ function goalSpec(s) {
     const exchangeLeft = Math.max(0, 300 - s.contracts);
     return { goal, title: '本期再获一份限定', distance: Math.min(bonusLeft, exchangeLeft) };
   }
-  const trigger = s.currentPool === 'single' ? 150 : 300;
-  const distance = s.currentCount >= trigger ? 99 - s.currentPity : trigger - s.currentCount + 99;
-  return { goal, title: '本期指定主推', distance };
+  const finalDistance = drawsToSelectedSix(s, finalSelection(s.currentPool));
+  if (s.currentPool === 'single') return { goal, title: '本期指定主推', distance: finalDistance };
+  const firstUsed =
+    s.currentCount > FIRST_SELECTION &&
+    (s.firstSelection === 'used' || (s.firstSelection === 'auto' && s.currentCount - s.currentPity > FIRST_SELECTION));
+  const firstDistance = drawsToSelectedSix(s, FIRST_SELECTION);
+  const distance = firstUsed ? finalDistance : Math.max(finalDistance, firstDistance + size);
+  return { goal, title: '本期指定主推', distance, firstUsed, firstDistance };
 }
 
 // Conditional on the user's current target still missing. At the second dual
@@ -300,16 +338,19 @@ function currentShare(s, spec, used, h, firstSelectionShare) {
   if (spec.goal === 'copy') return 0.35;
   if (spec.goal !== 'first') return 0;
   const t = s.currentCount + used;
-  if (s.currentPool === 'single') return t >= 150 ? 1 : 0.5;
-  if (t >= 300) return 1;
-  if (t >= 150 && t - h <= 150) return firstSelectionShare;
+  if (s.currentPool === 'single') return t >= FIRST_SELECTION ? 1 : 0.5;
+  // During this projection all draws are on this banner. h < used means
+  // there has been a six here since the entered selection state was recorded.
+  const firstUsed = spec.firstUsed || (h < used && t - h > FIRST_SELECTION);
+  if (t >= FIRST_SELECTION && !firstUsed) return firstSelectionShare;
+  if (t >= SECOND_SELECTION) return 1;
   return 0.25;
 }
 
-function currentAtCap(s, spec, count, firstSelectionShare) {
-  if (spec.goal === 'none') return 0;
-  if (count >= spec.distance) return 1;
-  if (spec.goal.startsWith('contract') || count === 0) return 0;
+// tail[k] is the probability of still missing the target after k more draws.
+function currentSurvival(s, spec, count, firstSelectionShare) {
+  const tail = new Float64Array(count + 1);
+  tail[0] = 1;
   let alive = new Float64Array(size);
   let later = new Float64Array(size);
   alive[s.currentPity] = 1;
@@ -319,20 +360,27 @@ function currentAtCap(s, spec, count, firstSelectionShare) {
       if (alive[h] === 0) continue;
       const q = six(h);
       const r = currentShare(s, spec, t, h, firstSelectionShare);
-      if (h < 98) later[h + 1] += alive[h] * (1 - q);
+      if (h < size - 1) later[h + 1] += alive[h] * (1 - q);
       later[0] += alive[h] * q * (1 - r);
     }
+    tail[t + 1] = later.reduce((sum, mass) => sum + mass, 0);
     [alive, later] = [later, alive];
   }
-  return Math.min(1, Math.max(0, 1 - alive.reduce((a, b) => a + b, 0)));
+  return tail;
+}
+
+function currentAtCap(s, spec, count, firstSelectionShare, tail) {
+  if (spec.goal === 'none') return 0;
+  if (count >= spec.distance) return 1;
+  if (spec.goal.startsWith('contract') || count === 0) return 0;
+  const survival = tail ?? currentSurvival(s, spec, count, firstSelectionShare);
+  return Math.min(1, Math.max(0, 1 - survival[count]));
 }
 
 function currentGuaranteed(s, spec, count, firstSelectionShare) {
   if (count >= spec.distance) return true;
   if (spec.goal !== 'first' || s.currentPool === 'single' || firstSelectionShare !== 1) return false;
-  if (s.currentCount - s.currentPity > 150) return false;
-  const firstDistance = s.currentCount >= 150 ? 99 - s.currentPity : 150 - s.currentCount + 99;
-  return count >= firstDistance;
+  return !spec.firstUsed && count >= spec.firstDistance;
 }
 
 function tinyFailure(miss) {
@@ -425,6 +473,17 @@ export function calculate(raw = {}) {
   const wants = spec.goal !== 'none';
   const adaptive = isShared && !sure && s.currentOnly > 0;
   const maxCurrent = s.currentOnly + (sure ? surplus : 0);
+  // A direct pursuit ends by spec.distance. Its preceding tails give both the
+  // expected draw count and the chance at any smaller fixed budget.
+  const dualTails =
+    spec.goal === 'first' && s.currentPool === 'double'
+      ? SELECTION_SHARES.map((share) => currentSurvival(s, spec, spec.distance - 1, share))
+      : null;
+  let expectedDraws = null;
+  if (dualTails) {
+    const [upper, even, lower] = dualTails.map((tail) => tail.reduce((sum, miss) => sum + miss, 0));
+    expectedDraws = { lower, even, upper };
+  }
   let current = SELECTION_SHARES.map(() => ({ p: 0, sure: false }));
   let firstAction = false;
   let miss, stopMiss;
@@ -433,8 +492,8 @@ export function calculate(raw = {}) {
   } else {
     miss = stopMiss = futureMiss(s.nextPool, n)[h];
     if (wants) {
-      current = SELECTION_SHARES.map((share) => ({
-        p: currentAtCap(s, spec, maxCurrent, share),
+      current = SELECTION_SHARES.map((share, i) => ({
+        p: currentAtCap(s, spec, maxCurrent, share, dualTails?.[i]),
         sure: currentGuaranteed(s, spec, maxCurrent, share),
       }));
     }
@@ -525,6 +584,18 @@ export function calculate(raw = {}) {
         }
       : { label: '下期达到 95% 所需', value: p95 + ' 抽', note: '从现在停手时的继承进度起算' },
   ];
+  if (expectedDraws) {
+    const equalSplit = expectedDraws.even.toFixed(2) + ' 抽';
+    metrics.push({
+      label: '抽到本期指定六星的期望剩余抽数',
+      value: spec.firstUsed
+        ? equalSplit
+        : expectedDraws.lower.toFixed(2) + ' 至 ' + expectedDraws.upper.toFixed(2) + ' 抽',
+      note: spec.firstUsed
+        ? '首次标准选调已给另一名主推，从当前进度追到目标首份的期望上下界相同。'
+        : '首次标准选调的分配未公布。若两人各半，从当前进度追到首份平均还需 ' + equalSplit + '。',
+    });
+  }
 
   const priority =
     s.scenario === 'skip'
@@ -542,7 +613,7 @@ export function calculate(raw = {}) {
       ],
     },
     {
-      title: '指定干员的累计概率',
+      title: '下期指定干员的累计概率',
       formula: 'u₀(h₀) = 1\nuₜ₊₁(h+1) += uₜ(h)(1−q)\nuₜ₊₁(0) += uₜ(h)q(1−r)\nP(至少一份) = 1 − Σₕ uₙ(h)',
       paragraphs: [
         'uₜ(h) 表示 t 抽后目标仍未出现、六星进度为 h 的概率。r 是本次出现六星后，六星恰好为目标的条件概率。抽中目标的分支完成任务。没有六星的分支将 h 加 1，其他六星的分支回到 h = 0。',
@@ -631,11 +702,47 @@ export function calculate(raw = {}) {
         s.currentCount +
         ' 次寻访，目标仍未出现。以本期的六星进度和选调进度代入同一递推即可计算本期首份。';
     } else {
-      detail =
-        '本期是常驻标准寻访，两名六星主推。一名指定主推通常占六星的 25%。累计 150 次后的下一名六星选调两名主推之一，累计 300 次后的下一名六星选调另一人。公告没有写明首次选调分给指定一人的概率。当这项分配会影响答案时，本页分别以 0 和 1 代入，给出有依据的上下界。' +
-        (bounded
-          ? '若假设两人各半，本期目标的概率约为 ' + evenLabel + '。这个数只是参考，不是公告给出的规则。'
-          : '当前输入下，这项分配不影响答案。');
+      proof.push(
+        {
+          title: '常驻双 UP 中的指定六星',
+          paragraphs: [
+            '先在两名六星主推中指定一人。普通六星有 50% 的机会是这两人之一，指定的一人占 25%。六星进度为零时，一次普通寻访抽中指定干员的概率是 2% × 25% = 0.5%。',
+            '记 t 为抽前本池累计次数。累计满 150 抽后，接下来出的第一名六星必为两名主推之一。累计满 300 抽后，接下来出的第一名六星必为首次选调的另一人。两档各生效一次，第 150 抽和第 300 抽本身都可能抽到普通六星。自然抽到任何六星都会重置 h，t 一直累加到本期结束。换期只继承标准寻访的六星进度 h。',
+            '若本期一直抽此池，t − h 是最近一次六星所在的抽数，大于 150 表示首次选调已经触发。若中途抽过其他标准池，则按本池界面的选调记录起算。首次选调给了另一人后，第二次选调必得指定目标。记 a 为首次选调给指定干员的概率，公告未公布两人的分配。',
+          ],
+          formula:
+            'r(t,h) = P(下一抽为指定干员 | 下一抽出六星，目标仍未获得)\n' +
+            'r(t,h) = a，当 t ≥ 150 且首次选调待触发\n' +
+            'r(t,h) = 1，当 t ≥ 300 且首次选调已触发\n' +
+            'r(t,h) = 1/4，其余情况',
+        },
+        {
+          title: '从当前进度抽到首份的期望',
+          paragraphs: [
+            '本池已累计 ' +
+              s.currentCount +
+              ' 抽，标准寻访已连续 ' +
+              s.currentPity +
+              ' 抽未出六星。以指定干员尚未到手为条件，T 表示从此刻在本池一直抽到首份所需的追加抽数。本期预算、专用券和下期留抽策略均不限制这项期望。',
+            'uₖ(h) 是再抽 k 次后仍未获得目标且六星进度为 h 的概率。下一抽未出六星则 h 加 1，抽到其他六星则 h 归零，抽到目标即停手。将各状态相加得到仍需第 k + 1 抽的概率 Sₖ，把这些概率相加就是平均还要抽的次数。',
+            '第 300 抽若刚出其他六星，之后最多再用 99 抽必得指定干员，所以从零起步的上限为 399 抽。从当前状态起最多还需 ' +
+              spec.distance +
+              ' 抽。首次选调只出现一次，越倾向指定干员，平均等待越短。依次代入 a = 1、1/2、0，即得期望下界、各半参考值和上界。',
+          ],
+          formula:
+            `t₀ = ${s.currentCount}，h₀ = ${s.currentPity}，t = t₀ + k\n` +
+            'u₀(h₀) = 1，其余起始状态为 0\n' +
+            'uₖ₊₁(h+1) += uₖ(h)[1−q(h)]，仅当 h < 98\n' +
+            'uₖ₊₁(0) += uₖ(h)q(h)[1−r(t,h)]\n' +
+            'Sₖ = Σₕ uₖ(h)，P(T ≤ k) = 1 − Sₖ\n' +
+            'D(x) = x − t₀ + 99（t₀ < x）或 99 − h₀（t₀ ≥ x）\n' +
+            'H = D(300)（首档已触发）或 max{D(300), D(150) + 99}（首档待触发）\n' +
+            'E[T] = Σ_{k=0}^{H−1} Sₖ',
+        },
+      );
+      detail = bounded
+        ? '若假设首次标准选调中两人各半，按本期预算和停手策略获得指定干员的概率约为 ' + evenLabel + '。'
+        : '按本期预算和停手策略，计算在停手前抽到指定干员的机会。';
     }
     proof.push({
       title: '本期目标与下期预算',
@@ -657,6 +764,11 @@ export function calculate(raw = {}) {
     '三种情形都假设两期目标不同，且下期目标本期无法取得。预算按确定能使用的抽数计算。',
     '常规限定的 300 抽指当期新限定。联动寻访、往期限定和特殊寻访的兑换价格与计数以各自公告为准。',
   ];
+  if (expectedDraws && !spec.firstUsed && s.currentCount + spec.firstDistance > SECOND_SELECTION) {
+    notes.unshift(
+      '跨池记录可能让两档选调同时待触发。公告未列出这种情况的结算顺序，本次按先在一名六星上结算 150 抽档、再在下一名六星上结算 300 抽档估算。',
+    );
+  }
   if (adaptive) notes.push('共用六星进度时，专用券按能逐抽使用计算。如果一种券固定执行十连，十连中途无法选择停手。');
   // currentRange: the current goal's chance under the lower-bound, even-split
   // and upper-bound first-selection shares (null when there is no current goal).
@@ -667,6 +779,7 @@ export function calculate(raw = {}) {
     missProbability: miss,
     stopMissProbability: stopMiss,
     currentRange,
+    expectedDraws,
     certain: sure,
     stopCertain: sure,
     guarantee,

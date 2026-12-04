@@ -11,6 +11,7 @@ export const defaults = {
   scenario: 'skip',
   currentPool: 'charter',
   nextPool: 'charter',
+  offRoster: 0,
   currentCount: 0,
   pity: 0,
   currentGuarantee: 'auto',
@@ -134,6 +135,14 @@ export function fields(input = {}) {
         max: issued,
       });
   }
+  list.push({
+    key: 'offRoster',
+    label: '下期非主推六星总人数',
+    type: 'number',
+    min: 0,
+    max: 300,
+    hint: '若指定常驻角色在下期名单中，填入所有等概率非主推六星的人数。填 0 只算歪出任一非主推的概率。',
+  });
   return list;
 }
 
@@ -159,9 +168,10 @@ function basicFailureRow(n) {
   return basicFailures[n];
 }
 
+const urgentMilestones = { charter: [30], rerun: [30, 60, 90] };
+
 function urgentCount(next, previous, banked, paid) {
-  const levels = next === 'rerun' ? [30, 60, 90] : [30];
-  return banked + levels.filter((n) => previous < n && n <= previous + paid).length;
+  return banked + urgentMilestones[next].filter((n) => previous < n && n <= previous + paid).length;
 }
 
 // Each ordinary or urgent result has an integer weight over 1000. A future
@@ -228,7 +238,31 @@ function targetTable(next, previous, banked) {
       numeric[index] = Float64Array.from(exactRow(index), (x) => displayProbability(x, FUTURE_SCALE));
     return numeric[index];
   }
-  cachedTarget = { next, previous, banked, guaranteedAt, exactRow, row };
+  function offBannerChance(n, startPity, share) {
+    const urgentOff = (P / 2) * share;
+    const batchHit = 1 - (1 - urgentOff) ** 10;
+    const batchContinues = (1 - P / 2 - urgentOff) ** 10;
+    const withBatch = (later) => batchHit + batchContinues * later;
+
+    // A forced featured draw ends the chase, as does exhausting the budget.
+    const last = Math.min(n, guaranteedAt - 1);
+    const chance = new Float64Array(rates.length);
+    for (let draw = last; draw > 0; draw--) {
+      if (urgentMilestones[next].includes(previous + draw)) {
+        for (let h = 0; h < rates.length; h++) chance[h] = withBatch(chance[h]);
+      }
+      const afterOff = share + (1 - share) * chance[0];
+      // Ascending pity keeps chance[h + 1] at the following draw's value.
+      for (let h = 0; h < rates.length; h++) {
+        const q = rates[h];
+        chance[h] = (q / 2) * afterOff + (h < 79 ? (1 - q) * chance[h + 1] : 0);
+      }
+    }
+    let result = chance[startPity];
+    for (let group = 0; group < banked; group++) result = withBatch(result);
+    return result;
+  }
+  cachedTarget = { next, previous, banked, guaranteedAt, exactRow, row, offBannerChance };
   return cachedTarget;
 }
 
@@ -494,6 +528,11 @@ export function calculate(input = {}) {
   const m = policy(c, table);
   const { title, body } = makeAdvice(c, m);
   const gate = table.guaranteedAt;
+  const roster = c.named.offRoster;
+  const offBanner = {
+    any: table.offBannerChance(m.now, c.h, 1),
+    specific: roster ? table.offBannerChance(m.now, c.h, 1 / roster) : null,
+  };
   const points = Array.from({ length: gate + 1 }, (_, x) => ({ x, y: table.row(x)[c.h] }));
   const name = c.next === 'charter' ? '特许寻访' : '重构寻访';
   const metrics = [
@@ -502,6 +541,18 @@ export function calculate(input = {}) {
       label: '下一名六星最多还需',
       value: 80 - c.h + ' 次',
       note: '普通寻访中的六星有一半机会为当期主推，第 120 次的首份保证另算。',
+    },
+    {
+      label: '本期停手 · 下期至少歪一次',
+      value: formatChance(offBanner.any),
+      note: '追下期首份主推时至少抽到一名非主推六星的概率。首份主推所在的加急十连按整组计算。',
+    },
+    {
+      label: '本期停手 · 下期歪出指定常驻六星',
+      value: offBanner.specific === null ? '待填非主推人数' : formatChance(offBanner.specific),
+      note: roster
+        ? '下期共有 ' + roster + ' 名等概率非主推六星，指定角色占其中一名。'
+        : '若目标在下期名单中，请填非主推六星总人数。名单外的角色概率为 0。',
     },
   ];
   if (c.basic)
@@ -558,6 +609,15 @@ export function calculate(input = {}) {
       ],
       formula: curveFormula,
     },
+    {
+      title: '追下期主推时，歪出非主推六星的概率',
+      paragraphs: [
+        '现在停手，下期先用已持有的加急十连。普通寻访达到加急档位且还未出主推时，立即使用新的一组。取得首份主推或用完可用寻访即停。同一组加急同时出主推和所求非主推时，整组一起结算，计为歪出。',
+        'w 表示所求角色占本池非主推六星的比例。任一非主推取 w = 1。指定常驻角色在名单内时，设本池共有 m 名等概率非主推六星，取 w = 1/m。目标未列入本池时，歪出它的概率为 0。',
+        'R 是从当前状态起至少歪中一次的概率，R′ 是普通寻访后的后续概率。歪中所求角色时指标就已达成，仍可继续追主推。抽到其他非主推六星会清零 h，未出六星让 h 增加 1。第 120 次普通寻访强制出主推，该抽的 R 为 0。普通预算和加急都用尽时 R 也为 0。加急十连沿用当前 h，整组既没出主推也没歪中所求角色时才需计入后续概率。',
+      ],
+      formula: '普通寻访 Rₕ = ½qₕ[w + (1−w)R′₀] + (1−qₕ)R′ₕ₊₁\n加急十连 B(R) = 1−(1−0.004w)¹⁰ + (1−0.004−0.004w)¹⁰ R',
+    },
   ];
   if (c.basic) {
     const b = c.named.basicCount;
@@ -573,7 +633,7 @@ export function calculate(input = {}) {
           ' 次，对应基础池目标概率为 ' +
           showBasic(basicChance(c, m.safe)) +
           '。',
-        '此处分别给出两个目标的概率。常驻干员如果也在下期非主推名单，抽下期时还有额外机会获得。下期目标表和概率曲线始终针对下期指定主推。',
+        '常驻干员也在下期非主推名单时，填入下期非主推六星总人数，即可查看现在停手后追主推时歪出该干员的概率。基础池指标单独计算，主概率与曲线始终针对下期指定主推。',
       ],
       formula: '下期至少预留的通用抽数 = max(0, ' + gate + ' − 下期已确定的普通券数)',
     });
@@ -582,7 +642,7 @@ export function calculate(input = {}) {
       title: '比较当前一抽和立即停手',
       paragraphs: [
         'B 是当前通用抽数，F 是只能在下期动用的确定抽数，E 是当前可用的本期普通专券。当前已抽 k 次时，通用资源减少 max(0,k−E)。L(k) 是已经获得、还未包含在 F 里的情报书券数。只在前后均为相邻特许时，本期达到 60 次才新增十张下期券。',
-        'V 表示之后每一次都选较好动作时的下期成功率。停手取下期概率 P，继续取下一抽各个结果的概率加权平均。计算从最后一次能影响下期的本期寻访向前逐次比较，所以动作可以随结果变化。所有分支概率都能表示成以 1000 为分母的分数。程序先用整数比较两个动作，再将百分比四舍五入显示。',
+        'V 表示之后每一次都选较好动作时的下期成功率。停手取下期概率 P，继续取下一抽各个结果的概率加权平均。计算从最后一次能影响下期的本期寻访向前逐次比较，所以动作可以随结果变化。比较动作所用的单抽分支概率都能表示成以 1000 为分母的分数。程序先用整数比较两个动作，再将百分比四舍五入显示。',
         '两期共享六星计数时，一般寻访以 1−qₕ 的概率令 h 增加 1，以 qₕ 的概率令 h 归零。如果本期普通寻访还没出主推，本期第 120 次会保证出主推并清零 h。加急得到主推会保留这一保证。两期类型不同时，本期六星不会改变下期 h。',
         '本期没有待领情报书、也没有本期专券时，同一张通用券留到下期至少同样好。假定两种抽法使用相同的六星和主推判定，本期的六星只能清零进度，下期的六星同时有机会给目标。下期普通寻访还会推进下期的加急和 120 次保证。本期第 120 次强制清零，也不会把下期的六星提前。',
         '本次立即停手为 ' +
@@ -624,6 +684,7 @@ export function calculate(input = {}) {
   const basicTarget = c.basic ? basicChance(c, m.safe) : null;
   return {
     currentProb: basicTarget && basicTarget.p,
+    offBanner,
     prob: m.value,
     stopProb: m.stop,
     certain: m.certain,

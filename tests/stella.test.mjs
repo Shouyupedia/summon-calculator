@@ -26,6 +26,21 @@ test('新池 120 奖励与 160 共享保底取先到者', () => {
   }
 });
 
+test('追下期首份时，歪到其他五星后仍能继续歪到指定旅人', () => {
+  const two = run({ budget: 2, offRoster: 4 }).offBanner;
+  close(two.any, 0.01 + 0.98 * 0.01);
+  close(two.specific, 0.0025 + 0.9875 * 0.0025);
+  assert.equal(run({ budget: 2 }).offBanner.specific, null);
+  assert.deepEqual(run({ budget: 1, sharedMisses: 159, offRoster: 4 }).offBanner, { any: 0, specific: 0 });
+
+  // With 39 inherited misses, draw 120 can give an off-banner and the claim.
+  // With 40 inherited misses, that same draw must be the featured five-star.
+  const claim = run({ budget: 200, sharedMisses: 39, offRoster: 1 }).offBanner;
+  const forced = run({ budget: 200, sharedMisses: 40, offRoster: 1 }).offBanner;
+  close(claim.any - forced.any, 0.98 ** 119 * 0.01);
+  close(claim.specific, claim.any);
+});
+
 test('过期券按结果停手；也存在应放弃到期券的状态', () => {
   const improves = run({ budget: 1, currentOnly: 1, sharedMisses: 158 });
   close(improves.stopProb, 0.01);

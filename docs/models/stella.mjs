@@ -16,6 +16,7 @@ export const defaults = {
   bonusTaken: false,
   currentKind: 'permanent',
   wantExtra: false,
+  offRoster: 0,
   regularRoster: 0,
   regularMisses: 0,
 };
@@ -23,7 +24,7 @@ export const defaults = {
 export const sources = [
   {
     author: '《星塔旅人》运营团队',
-    title: '鸢尾旅人限时招募，卡池详情截图',
+    title: '「夜月倾流，闪烁刀影里」旅人限时招募，卡池详情截图',
     site: '《星塔旅人》国服客户端，Momol 上传至 TapTap',
     date: '20 Oct. 2025',
     url: 'https://img2-tc.tapimg.com/moment/etag/Fsx7A22WjOJxvbsgHBV6xX41aoHP_20251020160622.png/_tap_ugc.jpg',
@@ -77,6 +78,14 @@ export function fields(state = {}) {
       min: 0,
       max: 159,
       hint: '查看上一次实际抽到概率提升五星后的次数。抽到其他五星或领取 120 抽奖励时，这项计数继续保留。',
+    },
+    {
+      key: 'offRoster',
+      label: '下期限时池非当期五星人数（等概率）',
+      type: 'number',
+      min: 0,
+      max: 300,
+      hint: '查看下期限时池的非当期五星名单。确认指定常驻角色在内且各人等概率时填写名单总人数，否则填 0。',
     },
   ];
   if (s.scenario === 'both') {
@@ -149,6 +158,12 @@ function guaranteeAt(sharedMisses) {
 
 function nextChance(draws, sharedMisses) {
   return draws >= guaranteeAt(sharedMisses) ? 1 : naturalSuccess(draws);
+}
+
+function offBannerChance(ordinaryDraws, share) {
+  const targetRate = (FIVE_STAR_RATE - FEATURED_RATE) * share;
+  const combinedRate = FEATURED_RATE + targetRate;
+  return (targetRate / combinedRate) * -Math.expm1(ordinaryDraws * Math.log1p(-combinedRate));
 }
 
 // If the complement is smaller than double precision, preserve strict inequality.
@@ -287,6 +302,11 @@ export function calculate(input = {}) {
   const bonusDistance = state.bonusTaken && t === BANNER_REWARD ? Infinity : BANNER_REWARD - t;
   const guarantee = guaranteeAt(h);
   const stopProb = nextChance(n, h);
+  const ordinaryDraws = Math.min(n, BANNER_REWARD, HARD_PITY - h - 1);
+  const offBanner = {
+    any: offBannerChance(ordinaryDraws, 1),
+    specific: state.offRoster > 0 ? offBannerChance(ordinaryDraws, 1 / state.offRoster) : null,
+  };
   const certain = n >= guarantee;
   const threshold = HARD_PITY - n;
   const prob = permanent ? stopProb : bestNextWithTickets(n, h, e);
@@ -298,7 +318,7 @@ export function calculate(input = {}) {
   const plan = { n, e, h, t, threshold, certain, safeCommon, wanted, permanent, bonusDistance, triesForFirst, budget };
   const action = recommendation(plan);
   const sourceHint =
-    '国服客户端卡池详情列出五星基础概率 2%、其中当期角色占 50%，普通抽当期角色概率为 1%。160 抽保底另计。普通常驻池五星基础概率为 2%。';
+    '国服客户端卡池详情列出五星基础概率 2% 和限时池 160 抽保底。Game8 的概率表列出限时池普通抽当期五星 1%、其他五星合计 1%。普通常驻池五星基础概率也为 2%。';
   let currentProb = null;
   let fixedPlan = null;
   const metrics = [
@@ -328,6 +348,14 @@ export function calculate(input = {}) {
       formula: 'S(n,h) = 1 − 0.99ⁿ，n < G(h)\nS(n,h) = 1，n ≥ G(h)',
     },
     {
+      title: '追下期首份时，歪出五星的概率',
+      paragraphs: [
+        `本期停手，将 ${n} 抽留给下期。下期抽到或领到首份当期五星，或用完预算时就停。共享保底那一抽必出当期五星。120 抽奖励在该次招募结束后领取，所以第 120 抽若为普通抽，仍可能歪。按当前预算和共享计数，最多有 k = ${ordinaryDraws} 次普通抽机会。`,
+        '令 q 为普通抽命中所选非当期五星的概率。把所有非当期五星都算作命中时，q = 1%。若只看 m 名等概率非当期五星中的指定角色，q = 1% / m。首次在第 j 抽命中，要求前 j − 1 抽既未命中所选角色，也未出当期五星。抽到其他非当期五星会增加共享计数，可以继续追。',
+      ],
+      formula: 'k = min(n, 120, 159 − h)\nP = q × ∑ⱼ₌₁ᵏ (1 − 0.01 − q)ʲ⁻¹ = q / (0.01 + q) × [1 − (1 − 0.01 − q)ᵏ]',
+    },
+    {
       title: '通用抽能在本期花多少',
       paragraphs: [
         '先考虑一张可以留给下期的券。把它留给下期，遇到普通命中时就能取得下期目标。遇到未命中时，共享计数同样增加，下期的 120 抽进度也增加。因此用通用抽垫共享保底不能提高下期首份概率。',
@@ -346,7 +374,7 @@ export function calculate(input = {}) {
     const detail = [
       `本情形中的专用券只可抽普通常驻池。使用 ${e} 张专用券，再投入至多 ${safeCommon} 抽通用资源，共有 ${triesForFirst} 次本期机会。目标提前出现时就停。下期最高概率为 ${percent(prob)}。`,
       '普通常驻的 160 抽保底给出名单内的任意五星。指定角色的机会还取决于名单和权重。常驻角色自己的限时概率提升池则使用共享计数和当池 120 抽领取。',
-      '如果只要求最终拿到常驻角色，且常驻名单、概率和票券效力保持相同，先抽下期再补常驻，也可保留原来给常驻的尝试次数。下期角色提前出现时，剩余的通用资源还可回到常驻池。目标若同时出现在下期的非当期五星名单中，也可能随下期抽取一并获得。',
+      '如果只要求最终拿到常驻角色，且常驻名单、概率和票券效力保持相同，先抽下期再补常驻，也可保留原来给常驻的尝试次数。下期角色提前出现时，剩余的通用资源还可回到常驻池。若目标也在下期限时池的非当期五星名单中，可查看本期停手后下期歪出指定常驻五星的概率。',
     ];
     if (size > 0) {
       const target = permanentTargetChance(triesForFirst, r, size);
@@ -436,11 +464,27 @@ export function calculate(input = {}) {
       });
     }
   }
+  metrics.push(
+    {
+      label: '本期停手 · 下期至少歪一次',
+      value: percent(offBanner.any),
+      note: '保留所有通用抽，追下期首份当期五星时至少抽到一名非当期五星的概率。抽到或领到首份即停。',
+    },
+    {
+      label: '本期停手 · 下期歪出指定常驻五星',
+      value: offBanner.specific === null ? '待确认下期名单' : percent(offBanner.specific),
+      note:
+        offBanner.specific === null
+          ? '目标在下期非当期名单内且各人等概率时，填写名单人数即可计算。目标不在名单内时，概率为 0%。'
+          : `指定角色在下期 ${state.offRoster} 名等概率非当期五星中。歪出其他角色后，剩余普通抽仍计入机会。`,
+    },
+  );
   const points = Array.from({ length: guarantee + 1 }, (_, x) => ({ x, y: nextChance(x, h) }));
   if (n > guarantee) points.push({ x: n, y: 1 });
   return {
     prob,
     stopProb,
+    offBanner,
     certain,
     stopCertain: certain,
     guarantee,
@@ -456,9 +500,9 @@ export function calculate(input = {}) {
     notes: [
       sourceHint,
       permanent
-        ? '普通常驻专用券填入本期专用券。现有青空礼券只能在这两个池中的下期限时池使用，应计入下期确定可用的抽数。通用抽只填两个池子都可消费的资源。本期概率指换池前从常驻招募拿到目标，未来其他池中的非当期角色另计。'
+        ? '普通常驻专用券填入本期专用券。现有青空礼券只能在这两个池中的下期限时池使用，应计入下期确定可用的抽数。通用抽只填两个池子都可消费的资源。本期指定角色概率按普通常驻池名单计算，下期歪出指定常驻五星的概率按下期限时池名单计算。'
         : '本期专用券仅指这期结束即失效且能逐抽使用的券。可留到下期的青空礼券计入通用抽。策略按单抽后可停手计算。',
-      '本页的下期指一名五星概率提升、120 抽可领取一次且与常规旅人限时招募共享 160 抽保底的新卡池。两期分别以一个目标角色为准。',
+      '本页的下期指一名五星概率提升、120 抽可领取一次且与常规旅人限时招募共享 160 抽保底的新卡池。推荐方案优先争取下期首份当期五星。',
     ],
   };
 }
