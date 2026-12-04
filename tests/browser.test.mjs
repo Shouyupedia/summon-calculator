@@ -146,8 +146,8 @@ test(
       );
       assert.equal(pools, 'double,single');
 
-      // Every tab shows its own official App Store icon, credited in the sources,
-      // and falls back to the local glyph when the image cannot load.
+      // Every tab shows its own official App Store icon and falls back to the
+      // local glyph when the image cannot load.
       const icons = await page.evaluate(
         `[...document.querySelectorAll('#game-tabs img.game-icon')].map(i => i.getAttribute('src'))`,
       );
@@ -155,7 +155,6 @@ test(
       assert.equal(new Set(icons).size, 3);
       assert.ok(icons.every((src) => src.startsWith('https://is1-ssl.mzstatic.com/')));
       assert.equal(await page.evaluate(`document.querySelector('#game-badge img').getAttribute('src')`), icons[1]);
-      assert.match(await page.evaluate(text('source-list')), /App Store.*apps\.apple\.com\/cn\/app\/id1454663939/);
       await page.evaluate(`document.querySelector('#tab-stella img.game-icon').dispatchEvent(new Event('error'))`);
       assert.ok(await page.evaluate(`document.querySelector('#tab-stella svg.game-icon.fallback') !== null`));
 

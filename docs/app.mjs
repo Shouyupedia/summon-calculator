@@ -12,24 +12,18 @@ const games = {
     title: '星塔旅人',
     glyph: 'star',
     model: stella,
-    publisher: 'Shanghai Roaming Star Co., Ltd.',
-    store: 'https://apps.apple.com/cn/app/id6738384520',
     icon: appIcon('91/75/7f/91757f0b-5cca-6460-8f0b-e12a44fc5f4f/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png'),
   },
   ark: {
     title: '明日方舟',
     glyph: 'tower',
     model: ark,
-    publisher: 'Shanghai Hypergryph Network Technology Co., Ltd.',
-    store: 'https://apps.apple.com/cn/app/id1454663939',
     icon: appIcon('c7/05/61/c705618e-f3b5-ccfc-9373-80d2bdf9a48b/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png'),
   },
   endfield: {
     title: '明日方舟：终末地',
     glyph: 'hex',
     model: endfield,
-    publisher: 'Shanghai Hypergryph Talos Network Technology Co., Ltd.',
-    store: 'https://apps.apple.com/cn/app/id6753859465',
     icon: appIcon('27/37/a1/2737a1b0-5428-64a6-0c4e-6fb34fc02e05/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png'),
   },
 };
@@ -65,7 +59,6 @@ const paths = {
   chevron: 'm5 9 7 6 7-6',
   compass: 'M12 2a10 10 0 1 0 .01 0 M15.7 8.3l-2.4 5-5 2.4 2.4-5Z',
   math: 'M3 17 6.5 20 12 5h9 M13.5 16l5.5-5.5 M13.5 10.5l5.5 5.5',
-  book: 'M3 5c3.5-1.4 6.5-.9 9 1.3C14.5 4.1 17.5 3.6 21 5v14c-3.5-1.2-6.5-.7-9 1.2C9.5 18.3 6.5 17.8 3 19Z M12 6.3v13.5',
   alert: 'M12 3 22 20H2Z M12 10v4.5 M12 17.2v.1',
 };
 
@@ -108,14 +101,6 @@ function gameIcon(key) {
   });
   return img;
 }
-// The icon credit is listed with each game's rule sources.
-const iconSource = (key) => ({
-  author: games[key].publisher,
-  title: games[key].title,
-  site: 'App Store',
-  url: games[key].store,
-  note: '页面中的游戏图标引自该页面的官方应用图标。',
-});
 
 const initial = (key) => ({ ...games[key].model.defaults });
 const memory = Object.fromEntries(Object.keys(games).map((k) => [k, initial(k)]));
@@ -157,7 +142,6 @@ function selectGame(key, updateHistory) {
   $('game-panel').setAttribute('aria-labelledby', tab.id);
   $('budget').value = state().budget;
   document.querySelectorAll('input[name=scenario]').forEach((n) => (n.checked = n.value === state().scenario));
-  $('source-list').replaceChildren(...[...model().sources, iconSource(key)].map(sourceEntry));
   $('game-badge').replaceChildren(gameIcon(key), element('span', '', games[key].title));
   renderControls();
   clearTimeout(pending);
@@ -296,18 +280,6 @@ function renderControls() {
   reconcile($('game-fields'), model().fields(state()));
 }
 
-function sourceEntry(s) {
-  const li = element('li');
-  if (s.author) li.append(s.author + '. ');
-  li.append('“' + s.title + '.” ', element('i', '', s.site), ', ' + (s.date ? s.date + ', ' : ''));
-  const link = element('a', '', s.url.replace(/^https?:\/\//, ''));
-  link.href = s.url;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  li.append(link, '. Accessed 4 Dec. 2026.');
-  if (s.note) li.append(' ', element('span', 'source-note', s.note));
-  return li;
-}
 function showProof(result) {
   const entries = result.proof.map((p, index) => {
     const wrap = element('article', 'proof-step');

@@ -235,8 +235,8 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .metric strong { display: block; margin-top: 4px; color: var(--ink); font: 700 21px/1.35 var(--serif); font-variant-numeric: tabular-nums; }
 .metric p { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.55; }
 
-/* Derivation and sources */
-.long-section { margin-top: 48px; scroll-margin-top: 16px; }
+/* Derivation */
+.long-section { margin-top: 48px; margin-bottom: 56px; scroll-margin-top: 16px; }
 .section-heading { display: flex; align-items: center; gap: 13px; margin-bottom: 16px; }
 .section-mark { width: 42px; height: 42px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-ink); }
 .section-mark .icon { width: 21px; height: 21px; }
@@ -263,12 +263,6 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .comparison tbody td, .comparison tbody th { border-top: 1px solid var(--line); }
 .comparison .selected-row { background: var(--accent-soft); }
 .comparison .selected-row th { box-shadow: inset 3px 0 0 var(--accent); }
-.sources-section { margin-bottom: 56px; }
-#source-list { margin: 0; padding: 14px 24px 14px 44px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font-size: 13.5px; }
-#source-list li { padding: 6px 0 6px 4px; overflow-wrap: anywhere; }
-#source-list li + li { border-top: 1px dashed var(--line); }
-.source-note { color: var(--muted); font-size: 12.5px; }
-#source-list li::marker { color: var(--gold); font-weight: 700; }
 footer { border-top: 1px solid var(--line); background: var(--surface-3); }
 .footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 64px; color: var(--muted); font-size: 12.5px; }
 .brand.small { gap: 8px; color: var(--ink); font-size: 15px; }
