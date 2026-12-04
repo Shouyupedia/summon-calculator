@@ -193,6 +193,26 @@ test('重构继承同名里程和未用加急，特许情报书不能加入重�
   assert.equal(compute({ currentPool: 'rerun', nextPool: 'rerun', currentOnly: 999 }).prob, 0);
 });
 
+test('国服重构第 60 次只送同名加急十连，重构转特许时没有情报书', () => {
+  const earned = compute({ nextPool: 'rerun', rerunCount: 59, pity: 64, budget: 1, offRoster: 5 });
+  assert.equal(earned.markerX, 1);
+  close(earned.stopProb, 1 - 0.996 ** 11);
+  for (const [actual, share] of [
+    [earned.offBanner.any, 1],
+    [earned.offBanner.specific, 1 / 5],
+  ]) {
+    const p = 0.004 * share;
+    close(actual, p + (1 - 0.004 - p) * (1 - (1 - p) ** 10));
+  }
+
+  for (const currentCount of [59, 60]) {
+    const next = compute({ currentPool: 'rerun', nextPool: 'charter', currentCount, budget: 1, future: 110 });
+    assert.equal(next.markerX, 111);
+    assert.equal(next.certain, false);
+    close(next.prob, forward(111));
+  }
+});
+
 test('基础券和领取自选不占用下期预算', () => {
   const r = compute({ scenario: 'both', currentOnly: 2, basicCount: 298, basicPity: 79, future: 110, budget: 9 });
   assert.equal(r.markerX, 119);
