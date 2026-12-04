@@ -481,6 +481,8 @@ export function calculate(raw = {}) {
       : null;
   let expectedDraws = null;
   if (dualTails) {
+    // A larger first-selection share shortens the wait, so the share order
+    // [0, 0.5, 1] yields the expected draws from upper to lower bound.
     const [upper, even, lower] = dualTails.map((tail) => tail.reduce((sum, miss) => sum + miss, 0));
     expectedDraws = { lower, even, upper };
   }

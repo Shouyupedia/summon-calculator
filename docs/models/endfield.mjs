@@ -11,7 +11,6 @@ export const defaults = {
   scenario: 'skip',
   currentPool: 'charter',
   nextPool: 'charter',
-  offRoster: 0,
   currentCount: 0,
   pity: 0,
   currentGuarantee: 'auto',
@@ -135,14 +134,6 @@ export function fields(input = {}) {
         max: issued,
       });
   }
-  list.push({
-    key: 'offRoster',
-    label: '下期非主推六星总人数',
-    type: 'number',
-    min: 0,
-    max: 300,
-    hint: '若指定常驻角色在下期名单中，填入所有等概率非主推六星的人数。填 0 只算歪出任一非主推的概率。',
-  });
   return list;
 }
 
@@ -238,24 +229,23 @@ function targetTable(next, previous, banked) {
       numeric[index] = Float64Array.from(exactRow(index), (x) => displayProbability(x, FUTURE_SCALE));
     return numeric[index];
   }
-  function offBannerChance(n, startPity, share) {
-    const urgentOff = (P / 2) * share;
-    const batchHit = 1 - (1 - urgentOff) ** 10;
-    const batchContinues = (1 - P / 2 - urgentOff) ** 10;
+  // Any non-featured six-star counts as off-banner and settles the question.
+  function offBannerChance(n, startPity) {
+    const batchHit = 1 - (1 - P / 2) ** 10;
+    const batchContinues = (1 - P) ** 10;
     const withBatch = (later) => batchHit + batchContinues * later;
 
     // A forced featured draw ends the chase, as does exhausting the budget.
     const last = Math.min(n, guaranteedAt - 1);
-    const chance = new Float64Array(rates.length);
+    const chance = new Float64Array(80);
     for (let draw = last; draw > 0; draw--) {
       if (urgentMilestones[next].includes(previous + draw)) {
-        for (let h = 0; h < rates.length; h++) chance[h] = withBatch(chance[h]);
+        for (let h = 0; h < 80; h++) chance[h] = withBatch(chance[h]);
       }
-      const afterOff = share + (1 - share) * chance[0];
       // Ascending pity keeps chance[h + 1] at the following draw's value.
-      for (let h = 0; h < rates.length; h++) {
+      for (let h = 0; h < 80; h++) {
         const q = rates[h];
-        chance[h] = (q / 2) * afterOff + (h < 79 ? (1 - q) * chance[h + 1] : 0);
+        chance[h] = q / 2 + (h < 79 ? (1 - q) * chance[h + 1] : 0);
       }
     }
     let result = chance[startPity];
@@ -528,11 +518,7 @@ export function calculate(input = {}) {
   const m = policy(c, table);
   const { title, body } = makeAdvice(c, m);
   const gate = table.guaranteedAt;
-  const roster = c.named.offRoster;
-  const offBanner = {
-    any: table.offBannerChance(m.now, c.h, 1),
-    specific: roster ? table.offBannerChance(m.now, c.h, 1 / roster) : null,
-  };
+  const offBanner = table.offBannerChance(m.now, c.h);
   const points = Array.from({ length: gate + 1 }, (_, x) => ({ x, y: table.row(x)[c.h] }));
   const name = c.next === 'charter' ? '特许寻访' : '重构寻访';
   const metrics = [
@@ -551,15 +537,8 @@ export function calculate(input = {}) {
     },
     {
       label: '本期停手 · 下期至少歪一次',
-      value: formatChance(offBanner.any),
+      value: formatChance(offBanner),
       note: '追下期首份主推时至少抽到一名非主推六星的概率。首份主推所在的加急十连按整组计算。',
-    },
-    {
-      label: '本期停手 · 下期歪出指定常驻六星',
-      value: offBanner.specific === null ? '待填非主推人数' : formatChance(offBanner.specific),
-      note: roster
-        ? '下期共有 ' + roster + ' 名等概率非主推六星，指定角色占其中一名。'
-        : '若目标在下期名单中，请填非主推六星总人数。名单外的角色概率为 0。',
     },
   ];
   if (c.basic)
@@ -619,11 +598,10 @@ export function calculate(input = {}) {
     {
       title: '追下期主推时，歪出非主推六星的概率',
       paragraphs: [
-        '现在停手，下期先用已持有的加急十连。普通寻访达到加急档位且还未出主推时，立即使用新的一组。取得首份主推或用完可用寻访即停。同一组加急同时出主推和所求非主推时，整组一起结算，计为歪出。',
-        'w 表示所求角色占本池非主推六星的比例。任一非主推取 w = 1。指定常驻角色在名单内时，设本池共有 m 名等概率非主推六星，取 w = 1/m。目标未列入本池时，歪出它的概率为 0。',
-        'R 是从当前状态起至少歪中一次的概率，R′ 是普通寻访后的后续概率。歪中所求角色时指标就已达成，仍可继续追主推。抽到其他非主推六星会清零 h，未出六星让 h 增加 1。第 120 次普通寻访强制出主推，该抽的 R 为 0。普通预算和加急都用尽时 R 也为 0。加急十连沿用当前 h，整组既没出主推也没歪中所求角色时才需计入后续概率。',
+        '现在停手，下期先用已持有的加急十连。普通寻访达到加急档位且还未出主推时，立即使用新的一组。取得首份主推或用完可用寻访即停。任何非主推六星都算歪池。同一组加急同时出主推和非主推六星时，整组一起结算，计为歪池。',
+        'R 是从当前状态起至少歪一次的概率，R′ 是普通寻访后的后续概率。出现非主推六星时指标就已达成。未出六星让 h 增加 1。第 120 次普通寻访强制出主推，该抽的 R 为 0。普通预算和加急都用尽时 R 也为 0。加急十连沿用当前 h，整组只出四星及以下时才需计入后续概率。',
       ],
-      formula: '普通寻访 Rₕ = ½qₕ[w + (1−w)R′₀] + (1−qₕ)R′ₕ₊₁\n加急十连 B(R) = 1−(1−0.004w)¹⁰ + (1−0.004−0.004w)¹⁰ R',
+      formula: '普通寻访 Rₕ = ½qₕ + (1−qₕ)R′ₕ₊₁\n加急十连 B(R) = 1−0.996¹⁰ + 0.992¹⁰ R',
     },
   ];
   if (c.basic) {
@@ -640,7 +618,7 @@ export function calculate(input = {}) {
           ' 次，对应基础池目标概率为 ' +
           showBasic(basicChance(c, m.safe)) +
           '。',
-        '常驻干员也在下期非主推名单时，填入下期非主推六星总人数，即可查看现在停手后追主推时歪出该干员的概率。基础池指标单独计算，主概率与曲线始终针对下期指定主推。',
+        '此处分别给出两个目标的概率。下期抽到的非主推六星一律算歪池，不计入常驻目标。基础池指标单独计算，主概率与曲线始终针对下期指定主推。',
       ],
       formula: '下期至少预留的通用抽数 = max(0, ' + gate + ' − 下期已确定的普通券数)',
     });

@@ -105,6 +105,8 @@ async function openPage(port, url) {
 const text = (id) => `document.getElementById(${JSON.stringify(id)})?.textContent`;
 const type = (id, value) => `(() => { const n = document.getElementById(${JSON.stringify(id)});
   n.focus(); n.value = ${JSON.stringify(String(value))}; n.dispatchEvent(new Event('input', {bubbles: true})); })()`;
+const choose = (id, value) => `(() => { const n = document.getElementById(${JSON.stringify(id)});
+  n.value = ${JSON.stringify(String(value))}; n.dispatchEvent(new Event('change', {bubbles: true})); })()`;
 
 test(
   'the page computes, validates, switches games and works offline',
@@ -145,11 +147,12 @@ test(
         `[...(document.getElementById('field-currentPool')?.options || [])].map(o => o.value).join()`,
       );
       assert.equal(pools, 'double,single');
-      assert.match(await page.evaluate(text('metrics')), /119\.67/);
+      // A dual-banner target shows its expected remaining draws, and a
+      // recorded first selection overrides the single-banner inference.
+      await page.until(`${text('metrics')}.includes('119.67')`);
       await page.evaluate(type('field-currentCount', 151));
       await page.until(`${text('metrics')}.includes('103.23')`);
-      await page.evaluate(`(() => { const f = document.getElementById('field-firstSelection');
-        f.value = 'pending'; f.dispatchEvent(new Event('change', {bubbles: true})); })()`);
+      await page.evaluate(choose('field-firstSelection', 'pending'));
       await page.until(`${text('metrics')}.includes('34.59')`);
 
       // Every tab shows its own official App Store icon and falls back to the
@@ -170,8 +173,7 @@ test(
       await page.evaluate(type('budget', 1));
       await page.evaluate(type('field-future', 0));
       await page.evaluate(type('field-pity', 79));
-      await page.evaluate(type('field-offRoster', 5));
-      await page.until(`${text('metrics')}.includes('50.00%') && ${text('metrics')}.includes('10.00%')`);
+      await page.until(`${text('metrics')}.includes('50.00%')`);
       page.close();
 
       const offline = await standalone(await mkdtemp(join(tmpdir(), 'summon-atlas-')));
@@ -179,8 +181,7 @@ test(
       assert.match(await file.until(`/%$/.test(${text('main-prob')}) && ${text('main-prob')}`), /%$/);
       assert.equal(await file.evaluate(`document.querySelectorAll('#game-tabs .tab').length`), 3);
       await file.evaluate(type('budget', 1));
-      await file.evaluate(type('field-offRoster', 4));
-      await file.until(`${text('metrics')}.includes('1.00%') && ${text('metrics')}.includes('0.25%')`);
+      await file.until(`${text('metrics')}.includes('1.00%')`);
       file.close();
     } finally {
       server.closeAllConnections();

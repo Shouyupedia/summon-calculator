@@ -30,29 +30,17 @@ test('六星概率的四个转折点', () => {
   [64, 65, 78, 79].forEach((h, i) => close(sixRate(h), [0.008, 0.058, 0.708, 1][i]));
 });
 
-test('普通寻访歪六星重置六星进度，120 次主推保证仍有效', () => {
-  const off = compute({ budget: 2, pity: 79, offRoster: 5 }).offBanner;
-  close(off.any, 0.5);
-  close(off.specific, 0.1 + 0.4 * (0.004 / 5));
-  const forced = compute({ budget: 10, nextPool: 'rerun', rerunCount: 119, pity: 79, offRoster: 5 });
-  assert.deepEqual(forced.offBanner, { any: 0, specific: 0 });
-  assert.equal(compute({ budget: 1 }).offBanner.specific, null);
+test('任何非主推六星都算歪池，第 120 次强制出主推', () => {
+  close(compute({ budget: 2, pity: 79 }).offBanner, 0.5);
+  assert.equal(compute({ budget: 10, nextPool: 'rerun', rerunCount: 119, pity: 79 }).offBanner, 0);
 });
 
 test('加急十连整组结算，取得主推即停用后续加急', () => {
-  const batchHit = (chance) => 1 - (1 - chance) ** 10;
-  const fromBank = compute({ nextPool: 'rerun', rerunCount: 119, bankedUrgent: 2, offRoster: 5 }).offBanner;
-  for (const [actual, chance] of [
-    [fromBank.any, 0.004],
-    [fromBank.specific, 0.004 / 5],
-  ]) {
-    close(actual, batchHit(chance) * (1 + (1 - 0.004 - chance) ** 10));
-  }
-  // A six on regular draw 30 unlocks the urgent batch. Only a non-featured
-  // six different from the specified operator leaves the specific goal open.
-  const earned = compute({ nextPool: 'rerun', rerunCount: 29, pity: 79, budget: 1, offRoster: 5 });
-  close(earned.offBanner.any, 0.5);
-  close(earned.offBanner.specific, 0.1 + 0.4 * batchHit(0.004 / 5));
+  const batchHit = 1 - 0.996 ** 10;
+  const fromBank = compute({ nextPool: 'rerun', rerunCount: 119, bankedUrgent: 2 }).offBanner;
+  close(fromBank, batchHit * (1 + 0.992 ** 10));
+  // Regular draw 30 is a certain six, so the batch it unlocks is never reached.
+  close(compute({ nextPool: 'rerun', rerunCount: 29, pity: 79, budget: 1 }).offBanner, 0.5);
 });
 
 test('概率曲线包含普通保底和独立加急，逐点与正向递推吻合', () => {
@@ -194,16 +182,10 @@ test('重构继承同名里程和未用加急，特许情报书不能加入重�
 });
 
 test('国服重构第 60 次只送同名加急十连，重构转特许时没有情报书', () => {
-  const earned = compute({ nextPool: 'rerun', rerunCount: 59, pity: 64, budget: 1, offRoster: 5 });
+  const earned = compute({ nextPool: 'rerun', rerunCount: 59, pity: 64, budget: 1 });
   assert.equal(earned.markerX, 1);
   close(earned.stopProb, 1 - 0.996 ** 11);
-  for (const [actual, share] of [
-    [earned.offBanner.any, 1],
-    [earned.offBanner.specific, 1 / 5],
-  ]) {
-    const p = 0.004 * share;
-    close(actual, p + (1 - 0.004 - p) * (1 - (1 - p) ** 10));
-  }
+  close(earned.offBanner, 0.004 + 0.992 * (1 - 0.996 ** 10));
 
   for (const currentCount of [59, 60]) {
     const next = compute({ currentPool: 'rerun', nextPool: 'charter', currentCount, budget: 1, future: 110 });
