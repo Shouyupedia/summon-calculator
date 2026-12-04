@@ -1,0 +1,8 @@
+// 纯静态站点：docs/ 下的文件由 Workers 静态资源直接提供，不运行 Worker 脚本。
+// 静态资源请求免费且不计入 Workers 请求额度。
+{
+  "name": "summon-atlas",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "assets": { "directory": "./docs" }
+}

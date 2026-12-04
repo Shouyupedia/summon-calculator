@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#123a2f" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d1714" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="比较星塔旅人、明日方舟和终末地的两期抽卡选择，计算指定角色首份概率，并查看每一步推导。">
+  <title>寻访手记 · 两期抽卡计算器</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#calculator">跳到计算器</a>
+  <header class="masthead">
+    <div class="shell header-inner">
+      <a class="brand" href="./" aria-label="寻访手记首页"><img src="./mark.svg" width="34" height="34" alt=""><span>寻访手记</span></a>
+      <nav class="page-nav" aria-label="页内导航">
+        <a href="#calculator" aria-current="location">计算器</a><a href="#derivation">数学推导</a><a href="#sources">规则来源</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="hero">
+      <div class="shell hero-inner">
+        <div class="hero-copy">
+          <p class="kicker">两期抽卡 · 概率与决策</p>
+          <h1>本期抽，还是留给下期？</h1>
+          <p>按通用抽数、赠券和保底进度，算出下期指定角色至少到手一份的最高概率，并给出每一步推导。</p>
+        </div>
+        <img class="hero-geometry" src="./geometry.svg" width="400" height="170" alt="">
+      </div>
+    </div>
+    <div class="shell">
+      <section id="calculator" aria-label="抽卡计算器">
+        <div id="game-tabs" role="tablist" aria-label="选择游戏"></div>
+        <div id="game-panel" role="tabpanel">
+          <div class="dashboard">
+            <aside class="card control-panel" aria-labelledby="controls-title">
+              <div class="card-heading">
+                <div class="heading-with-icon"><span data-icon="sliders"></span><h2 id="controls-title">抽卡条件</h2></div>
+                <button id="reset" class="reset" type="button" title="恢复当前游戏的默认条件"><span data-icon="reset"></span>重置</button>
+              </div>
+              <div class="controls-body">
+                <label class="field-label" for="budget">目前可分配的通用抽数</label>
+                <div class="stepper">
+                  <button type="button" id="minus" aria-label="减少一抽">−</button>
+                  <div><input id="budget" type="number" min="0" max="2000" step="1" inputmode="numeric" value="80" aria-describedby="budget-hint"><span>抽</span></div>
+                  <button type="button" id="plus" aria-label="增加一抽">+</button>
+                </div>
+                <div class="range-wrap">
+                  <input type="range" id="budget-range" min="0" max="300" step="1" value="80" aria-label="调整通用抽数">
+                  <div class="range-labels" aria-hidden="true"><span>0</span><span id="range-mid">150</span><span id="range-end">300</span></div>
+                </div>
+                <p id="budget-hint" class="caption">只填现在能在两期之间分配的抽数。</p>
+                <fieldset class="scenario-group"><legend>本期的情况</legend><div id="scenarios"></div></fieldset>
+                <details class="more-controls" id="extra-controls" open>
+                  <summary><span>赠券与卡池进度</span><span data-icon="chevron"></span></summary>
+                  <div class="pair" id="ticket-fields"></div>
+                  <div id="game-fields"></div>
+                </details>
+              </div>
+            </aside>
+            <div class="results" id="results-column">
+              <div id="input-error" class="card error" role="alert" hidden></div>
+              <div id="valid-results">
+                <section class="recommendation card" aria-labelledby="rec-title" aria-live="polite">
+                  <div class="recommendation-top">
+                    <div class="eyebrow"><span data-icon="compass"></span>当前建议</div>
+                    <div class="rec-tags"><span id="game-badge" class="game-badge"></span><span id="game-state" class="small-state"></span></div>
+                  </div>
+                  <div class="rec-grid">
+                    <div class="rec-text"><h2 id="rec-title">正在计算</h2><p id="rec-copy"></p></div>
+                    <div class="prob-stat">
+                      <div id="gauge" class="gauge" aria-hidden="true"></div>
+                      <div class="prob-label"><span>下期首份最高概率</span><strong id="main-prob">—</strong></div>
+                    </div>
+                  </div>
+                  <dl class="rec-summary">
+                    <div><dt>现在停手</dt><dd id="stop-prob">—</dd></div>
+                    <div><dt>按建议比停手提高</dt><dd id="gain">—</dd></div>
+                    <div><dt>停手后下期必得所需</dt><dd id="guarantee">—</dd></div>
+                  </dl>
+                </section>
+                <section class="card chart-card" aria-labelledby="chart-title">
+                  <div class="chart-head">
+                    <div><h2 id="chart-title">下期累计获得概率</h2><p>按本期现在停手时的保底进度计算。移动指针查看任一抽数。</p></div>
+                    <div class="chart-legend"><i></i>至少一份</div>
+                  </div>
+                  <div id="chart"></div>
+                  <div class="chart-bottom"><span>下期投入的正常抽数</span><output id="chart-readout" aria-live="off"></output></div>
+                </section>
+                <div id="metrics" class="metrics"></div>
+              </div>
+            </div>
+          </div>
+          <section class="long-section" id="derivation" aria-labelledby="proof-heading">
+            <div class="section-heading">
+              <span class="section-mark" data-icon="math"></span>
+              <div><h2 id="proof-heading">数学推导</h2><p id="proof-intro">公式与当前输入对应。</p></div>
+            </div>
+            <p class="objective">本页优先让下期指定角色至少到手一份的概率最高。本期角色也想要时，页面会给出保留下期最高概率的做法。愿意为了本期角色降低下期概率时，两名角色的相对价值会改变最优选择。</p>
+            <div id="proof-list" class="proof-list"></div>
+            <div id="notes"></div>
+            <div class="comparison">
+              <h3>三种情形对照</h3>
+              <table><thead><tr><th scope="col">本期情况</th><th scope="col">影响选择的规则</th></tr></thead><tbody id="summary-body"></tbody></table>
+            </div>
+          </section>
+          <section class="long-section sources-section" id="sources" aria-labelledby="source-heading">
+            <div class="section-heading">
+              <span class="section-mark" data-icon="book"></span>
+              <div><h2 id="source-heading">规则来源</h2><p>各游戏公告与概率资料按 MLA 格式列出。</p></div>
+            </div>
+            <ol id="source-list"></ol>
+          </section>
+        </div>
+      </section>
+      <noscript><p class="card error">计算器需要浏览器启用 JavaScript 才能运行。</p></noscript>
+    </div>
+  </main>
+  <a id="dock" class="dock" href="#results-column" aria-label="查看计算结果">
+    <span class="dock-prob" id="dock-prob">—</span>
+    <span class="dock-text"><small>下期首份最高</small><span id="dock-title">正在计算</span></span>
+    <span data-icon="chevron" class="dock-arrow"></span>
+  </a>
+  <footer>
+    <div class="shell footer-inner">
+      <div class="brand small"><img src="./mark.svg" width="24" height="24" alt=""><span>寻访手记</span></div>
+      <span>所有计算均在浏览器内完成，不上传任何数据</span>
+    </div>
+  </footer>
+</body>
+</html>
